@@ -2,6 +2,8 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from fast_api_blog.schemas import PostCreate, PostResponse
+
 app = FastAPI()
 
 
@@ -34,12 +36,14 @@ def home():
     return {"posts": posts}
 
 
-@app.get("/api/posts")
+# Get all posts route
+@app.get("/api/posts", response_model=list[PostResponse])
 def get_posts():
     return posts
 
 
-@app.get("/api/posts/{post_id}")
+# Get a single post route
+@app.get("/api/posts/{post_id}", response_model=PostResponse)
 def get_post(post_id: int):
     for post in posts:
         if post.get("id") == post_id:
@@ -47,6 +51,27 @@ def get_post(post_id: int):
             return post  # automatically defaults to a 200 OK JSON response
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post Not found")
     # return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content="Post not found")
+
+
+# Create a new post route
+@app.post(
+    "/api/posts", response_model=PostResponse, status_code=status.HTTP_201_CREATED
+)
+def create_post(post: PostCreate):
+    # generating the new id
+    new_id = max(p["id"] for p in posts) + 1 if posts else 1
+
+    # generating the new post
+    new_post = {
+        "id": new_id,
+        "author": post.author,
+        "title": post.title,
+        "content": post.content,
+        "date_posted": "April 23, 2025",
+    }
+
+    posts.append(new_post)
+    return new_post
 
 
 @app.exception_handler(RequestValidationError)
