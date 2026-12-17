@@ -37,8 +37,9 @@ def home():
 
 
 # Get all posts route
-@app.get("/api/posts", response_model=list[PostResponse])
-def get_posts():
+# @app.get("/api/posts", response_model=PostResponse)  -- can be done this way too to define the schema
+@app.get("/api/posts")
+def get_posts() -> list[PostResponse]:
     return posts
 
 
