@@ -55,5 +55,5 @@ class Post(Base):
         default=lambda: datetime.now(UTC),
     )
 
-    # Pair with User.posts.
+    # Pair with User.posts. (many to one relationship)
     author: Mapped[User] = relationship(back_populates="posts")
