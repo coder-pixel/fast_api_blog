@@ -99,7 +99,7 @@ def get_user_by_id_(
 # Get all posts of a user
 @app.get(
     "/api/users/{user_id}/posts",
-    response_model=list(PostResponse),
+    response_model=list[PostResponse],
     status_code=status.HTTP_200_OK,
 )
 def get_posts_by_user(
