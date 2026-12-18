@@ -117,7 +117,7 @@ def get_posts_by_user(
 
     # Step 3: User found -> found all the posts related to this user by matching with 'user_id'
     posts_result = db.execute(select(models.Post).where(models.Post.user_id == user_id))
-    posts = posts_result.scalars.all()  # return all the results
+    posts = posts_result.scalars().all()  # return all the results
     return posts
 
 
