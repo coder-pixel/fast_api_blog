@@ -26,7 +26,11 @@ class User(Base):
     )
 
     # Pair with Post.author so both sides of the one-to-many stay in sync.
-    posts: Mapped[list[Post]] = relationship(back_populates="author")
+    posts: Mapped[list[Post]] = relationship(
+        back_populates="author",
+        cascade="all, delete-orphan",  # cascade="all, delete-orphan" - tells sql that when a user is deleted, then deletes all of it's posts too!!
+        # delete-orphan - it also means that if by any chance if a post is removed from the relationship with the user, then it would be deleted too
+    )
 
     @property
     def image_path(self) -> str:
