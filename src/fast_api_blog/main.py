@@ -103,7 +103,7 @@ def get_user_by_id_(
     status_code=status.HTTP_200_OK,
 )
 def get_posts_by_user(
-    user_id: int, db: Annotated(Session, Depends(get_db))
+    user_id: int, db: Annotated[Session, Depends(get_db)]
 ):  # dependency injection -> fast api automatically handles the db connection before this fn call on this endpoint
     # step 1: find the user data
     user_result = db.execute(select(models.User).where(models.User.id == user_id))
