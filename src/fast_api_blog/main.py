@@ -1,10 +1,23 @@
-from fastapi import FastAPI, HTTPException, Request, status
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from fast_api_blog.schemas import PostCreate, PostResponse
+from fast_api_blog import models
+from fast_api_blog.database import Base, engine, get_db
+from fast_api_blog.schemas import PostCreate, PostResponse, UserCreate, UserResponse
+
+Base.metadata.create_all(bind=engine)
+
 
 app = FastAPI()
+
+# app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/media", StaticFiles(directory="media"), name="media")
 
 
 posts: list[dict] = [
@@ -24,54 +37,145 @@ posts: list[dict] = [
     },
 ]
 
-
 # @app.get("/")
 # def home():
 #     return {"message": "hello world"}
 
 
-@app.get("/", include_in_schema=False)
-@app.get("/posts", include_in_schema=False)
-def home():
-    return {"posts": posts}
+@app.post("/api/users", response_model=UserResponse, status_code=status.HTTP_200_OK)
+def create_user(
+    user: UserCreate, db: Annotated[Session, Depends(get_db)]
+):  # dependency injection -> fast api automatically handles the db connection before this fn call on this endpoint
+    result = db.execute(
+        select(models.User).where(models.User.username == user.username)
+    )
+
+    existing_user = result.scalars().first()  # get the first result / user object from the databse if there's a match otherwise would return 'None'
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Username already exists",
+        )
+    result = db.execute(
+        select(models.User).where(models.User.email == user.email),
+    )
+    existing_email = result.scalars().first()
+    if existing_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email already registered",
+        )
+
+    new_user = models.User(
+        username=user.username,
+        email=user.email,
+    )
+
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    return new_user
+
+
+# get a user by id route
+@app.get(
+    "/api/users/{user_id}", response_model=UserResponse, status_code=status.HTTP_200_OK
+)
+def get_user_by_id_(
+    user_id: int, db: Annotated[Session, Depends(get_db)]
+):  # dependency injection -> fast api automatically handles the db connection before this fn call on this endpoint
+    result = db.execute(select(models.User).where(models.User.id == user_id))
+
+    existing_user = result.scalars().first()  # get the first result / user object from the databse if there's a match otherwise would return 'None'
+
+    if existing_user:
+        return existing_user
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+
+# Get all posts of a user
+@app.get(
+    "/api/users/{user_id}/posts",
+    response_model=list(PostResponse),
+    status_code=status.HTTP_200_OK,
+)
+def get_posts_by_user(
+    user_id: int, db: Annotated(Session, Depends(get_db))
+):  # dependency injection -> fast api automatically handles the db connection before this fn call on this endpoint
+    # step 1: find the user data
+    user_result = db.execute(select(models.User).where(models.User.id == user_id))
+    user = user_result.scalars().first()
+
+    # Step 2: if user not found, raise the exception and exit
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User Not found"
+        )
+
+    # Step 3: User found -> found all the posts related to this user by matching with 'user_id'
+    posts_result = db.execute(select(models.Post).where(models.Post.user_id == user_id))
+    posts = posts_result.scalars.all()  # return all the results
+    return posts
 
 
 # Get all posts route
 # @app.get("/api/posts", response_model=PostResponse)  -- can be done this way too to define the schema
 @app.get("/api/posts")
-def get_posts() -> list[PostResponse]:
+def get_posts(db: Annotated[Session, Depends(get_db)]) -> list[PostResponse]:
+    result = db.execute(select(models.Post))
+    posts = result.scalars().all()
+
+    return posts
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/posts", include_in_schema=False)
+def home(db: Annotated[Session, Depends(get_db)]):
+    result = db.execute(select(models.Post))
+    posts = result.scalars().all()
+
     return posts
 
 
 # Get a single post route
-@app.get("/api/posts/{post_id}", response_model=PostResponse)
-def get_post(post_id: int):
-    for post in posts:
-        if post.get("id") == post_id:
-            # return JSONResponse(status_code=status.HTTP_200_OK, content=post)
-            return post  # automatically defaults to a 200 OK JSON response
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post Not found")
-    # return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content="Post not found")
+@app.get(
+    "/api/posts/{post_id}", response_model=PostResponse, status_code=status.HTTP_200_OK
+)
+def get_post(post_id: int, db: Annotated[Session, Depends(get_db)]):
+    result = db.execute(select(models.Post).where(models.Post.id == post_id))
+    post = result.scalars().first()
+    if post:
+        return post  # automatically defaults to a 200 OK JSON response
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
 
 
 # Create a new post route
 @app.post(
     "/api/posts", response_model=PostResponse, status_code=status.HTTP_201_CREATED
 )
-def create_post(post: PostCreate):
-    # generating the new id
-    new_id = max(p["id"] for p in posts) + 1 if posts else 1
+def create_post(post: PostCreate, db: Annotated[Session, Depends(get_db)]):
+    # Step 1: Check whether the user / author of the posts exists
+    result = db.execute(select(models.User).where(models.User.id == post.user_id))
+    user = result.scalars().first()
 
-    # generating the new post
-    new_post = {
-        "id": new_id,
-        "author": post.author,
-        "title": post.title,
-        "content": post.content,
-        "date_posted": "April 23, 2025",
-    }
+    # Step 2: if not, throw an exceotion and exit
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
 
-    posts.append(new_post)
+    # Step 3: if user exists, generate the new post
+    new_post = models.Post(
+        title=post.title,
+        content=post.content,
+        user_id=post.user_id,
+    )
+
+    # Step 4: Add to db and refresh for updates
+    db.add(new_post)
+    db.commit()
+    db.refresh(new_post)
     return new_post
 
 

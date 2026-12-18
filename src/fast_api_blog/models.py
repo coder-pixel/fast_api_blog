@@ -4,9 +4,10 @@ from __future__ import annotations
 # UTC and datetime stamp each post with a timezone-aware created time.
 from datetime import UTC, datetime
 
-from database import Base
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from fast_api_blog.database import Base
 
 
 class User(Base):
@@ -31,8 +32,8 @@ class User(Base):
     def image_path(self) -> str:
         """Public URL for the profile picture, or the default image."""
         if self.image_file:
-            return f"/media/profile_pics/{self.image_file}"
-        return "/static/profile_pics/default.jpg"
+            return f"/src/fast_api_blog/media/profile_pics/{self.image_file}"
+        return "/src/fast_api_blog/static/profile_pics/default.jpg"
 
 
 class Post(Base):
