@@ -10,7 +10,13 @@ from sqlalchemy.orm import Session
 
 from fast_api_blog import models
 from fast_api_blog.database import Base, engine, get_db
-from fast_api_blog.schemas import PostCreate, PostResponse, UserCreate, UserResponse
+from fast_api_blog.schemas import (
+    PostCreate,
+    PostResponse,
+    PostUpdate,
+    UserCreate,
+    UserResponse,
+)
 
 Base.metadata.create_all(bind=engine)
 
@@ -163,6 +169,79 @@ def create_post(post: PostCreate, db: Annotated[Session, Depends(get_db)]):
     db.commit()
     db.refresh(new_post)
     return new_post
+
+
+# route to update post - PUT call
+@app.put("/api/posts/{post_id}", response_model=PostResponse)
+def update_post_full(
+    post_id: int,
+    post_data: PostCreate,  # used 'PostCreate' instead of 'PostUpdate' here, because in put whole object is updated so we need whole post object from the user, whereas in PUT call partial updates are done so we have optional field updates in 'PostUpdate'
+    db: Annotated[Session, Depends(get_db)],
+):
+    result = db.execute(select(models.Post).where(models.Post.id == post_id))
+    post = result.scalars().first()
+    if not post:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Post not found"
+        )
+
+    if post_data.user_id != post.user_id:
+        result = db.execute(
+            select(models.User).where(models.User.id == post_data.user_id),
+        )
+        user = result.scalars().first()
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="User not found",
+            )
+
+    post.title = post_data.title
+    post.content = post_data.content
+    post.user_id = post_data.user_id
+
+    db.commit()
+    db.refresh(post)
+    return post
+
+
+# partial post updates - PATCH call
+@app.patch("/api/posts/{post_id}", response_model=PostResponse)
+def update_post_partial(
+    post_id: int,
+    post_data: PostUpdate,
+    db: Annotated[Session, Depends(get_db)],
+):
+    result = db.execute(select(models.Post).where(models.Post.id == post_id))
+    post = result.scalars().first()
+    if not post:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Post not found"
+        )
+
+    update_data = post_data.model_dump(  # update_data - returns a dict with key:value pair of data that needs to be updated
+        exclude_unset=True  #  exclude_unset=True : only set those fields, which are provided by the client and leave rest to their ealier data, if exclude_unset=False and no updated data/field provided, then it would set the field to default value set in the schema i.e 'None' in this case
+    )
+    for field, value in update_data.items():
+        setattr(post, field, value)  # dynamically sets each provided field in the post
+
+    db.commit()
+    db.refresh(post)
+    return post
+
+
+# route to delete post
+@app.delete("/api/posts/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_post(post_id: int, db: Annotated[Session, Depends(get_db)]):
+    result = db.execute(select(models.Post).where(models.Post.id == post_id))
+    post = result.scalars().first()
+    if not post:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Post not found"
+        )
+
+    db.delete(post)
+    db.commit()
 
 
 @app.exception_handler(RequestValidationError)

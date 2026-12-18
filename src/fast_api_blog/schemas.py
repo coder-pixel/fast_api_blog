@@ -31,9 +31,17 @@ class PostBase(BaseModel):
     # author: str = Field(min_length=1, max_length=50)  #now this field is coming from the relationship
 
 
-# desribe what we can consume while creating a new post
+# desribe what we can consume while creating a new post | also used for PUT call, as in both POST and PUT user needs to enter whole data
 class PostCreate(PostBase):
     user_id: int  # TEMPORARY, later on when we add authentication, will get the user id from the current session instead
+
+
+# schema for partial updates : PATCH call
+class PostUpdate(BaseModel):
+    title: str | None = Field(
+        default=None, min_length=1, max_length=100
+    )  # setting default values, make the field optional!!
+    content: str | None = Field(default=None, min_length=1)
 
 
 # this defines what we return from our api's, which would include fields that the client doesn't provides
