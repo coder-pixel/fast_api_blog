@@ -52,7 +52,7 @@ async def create_user(
 
 
 # partial update user - PATCH call
-@router.patch("/api/users/{user_id}", response_model=UserResponse)
+@router.patch("/{user_id}", response_model=UserResponse)
 async def update_user(
     user_id: int,
     user_update: UserUpdate,
@@ -105,7 +105,7 @@ async def update_user(
 
 
 # delete route - cascade delete so that user posts are also deleted on user deletes
-@router.delete("/api/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user(user_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
@@ -120,9 +120,7 @@ async def delete_user(user_id: int, db: Annotated[AsyncSession, Depends(get_db)]
 
 
 # get a user by id route
-@router.get(
-    "/api/users/{user_id}", response_model=UserResponse, status_code=status.HTTP_200_OK
-)
+@router.get("/{user_id}", response_model=UserResponse, status_code=status.HTTP_200_OK)
 async def get_user_by_id_(
     user_id: int, db: Annotated[AsyncSession, Depends(get_db)]
 ):  # dependency injection -> fast api automatically handles the db connection before this fn call on this endpoint
@@ -137,7 +135,7 @@ async def get_user_by_id_(
 
 # Get all posts of a user
 @router.get(
-    "/api/users/{user_id}/posts",
+    "/{user_id}/posts",
     response_model=list[PostResponse],
     status_code=status.HTTP_200_OK,
 )

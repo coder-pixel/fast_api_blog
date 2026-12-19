@@ -14,7 +14,7 @@ router = APIRouter()
 
 # Get all posts route
 # @app.get("/api/posts", response_model=PostResponse)  -- can be done this way too to define the schema
-@router.get("/api/posts")
+@router.get("")
 async def get_posts(db: Annotated[AsyncSession, Depends(get_db)]) -> list[PostResponse]:
     result = await db.execute(
         select(models.Post).options(
@@ -41,9 +41,7 @@ async def home(db: Annotated[AsyncSession, Depends(get_db)]):
 
 # only done a few routes as async (time constraint), but we can convert all routes as async
 # Get a single post route
-@router.get(
-    "/api/posts/{post_id}", response_model=PostResponse, status_code=status.HTTP_200_OK
-)
+@router.get("/{post_id}", response_model=PostResponse, status_code=status.HTTP_200_OK)
 async def get_post(post_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
     result = await db.execute(
         select(models.Post)
@@ -59,9 +57,7 @@ async def get_post(post_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
 
 
 # Create a new post route
-@router.post(
-    "/api/posts", response_model=PostResponse, status_code=status.HTTP_201_CREATED
-)
+@router.post("", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
 def create_post(post: PostCreate, db: Annotated[Session, Depends(get_db)]):
     # Step 1: Check whether the user / author of the posts exists
     result = db.execute(select(models.User).where(models.User.id == post.user_id))
@@ -91,7 +87,7 @@ def create_post(post: PostCreate, db: Annotated[Session, Depends(get_db)]):
 
 
 # route to update post - PUT call
-@router.put("/api/posts/{post_id}", response_model=PostResponse)
+@router.put("/{post_id}", response_model=PostResponse)
 def update_post_full(
     post_id: int,
     post_data: PostCreate,  # used 'PostCreate' instead of 'PostUpdate' here, because in put whole object is updated so we need whole post object from the user, whereas in PUT call partial updates are done so we have optional field updates in 'PostUpdate'
@@ -127,7 +123,7 @@ def update_post_full(
 
 
 # partial post updates - PATCH call
-@router.patch("/api/posts/{post_id}", response_model=PostResponse)
+@router.patch("/{post_id}", response_model=PostResponse)
 def update_post_partial(
     post_id: int,
     post_data: PostUpdate,
@@ -154,7 +150,7 @@ def update_post_partial(
 
 
 # route to delete post
-@router.delete("/api/posts/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_post(post_id: int, db: Annotated[Session, Depends(get_db)]):
     result = db.execute(select(models.Post).where(models.Post.id == post_id))
     post = result.scalars().first()
