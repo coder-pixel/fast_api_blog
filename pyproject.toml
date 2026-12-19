@@ -12,7 +12,10 @@ dependencies = [
     "fastapi[standard]>=0.168.0",
     "greenlet>=3.5.6",
     "mypy>=2.5.0",
+    "pwdlib[argon2]>=0.4.2",
     "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
     "sqlalchemy>=2.1.10",
     "typing-extensions>=4.16.0",
 ]
