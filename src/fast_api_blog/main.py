@@ -189,7 +189,7 @@ def get_posts(db: Annotated[Session, Depends(get_db)]) -> list[PostResponse]:
     result = db.execute(select(models.Post))
     posts = result.scalars().all()
 
-    return posts
+    return posts  # pyright: ignore[reportReturnType]
 
 
 @app.get("/", include_in_schema=False)
