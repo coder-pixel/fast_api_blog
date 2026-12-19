@@ -183,7 +183,9 @@ async def get_posts_by_user(
     # step 1: find the user data
     user_result = await db.execute(
         select(models.User)
-        .options(selectinload(models.Post.author))
+        .options(
+            selectinload(models.Post.author)
+        )  # selectinload(models.Post.author) : for eager loading relationships
         .where(models.User.id == user_id)
     )
     user = user_result.scalars().first()
@@ -197,7 +199,9 @@ async def get_posts_by_user(
     # Step 3: User found -> found all the posts related to this user by matching with 'user_id'
     posts_result = await db.execute(
         select(models.Post)
-        .options(selectinload(models.Post.author))
+        .options(
+            selectinload(models.Post.author)
+        )  # selectinload(models.Post.author) : for eager loading relationships
         .where(models.Post.user_id == user_id)
     )
     posts = posts_result.scalars().all()  # return all the results
@@ -210,8 +214,12 @@ async def get_posts_by_user(
 # Get all posts route
 # @app.get("/api/posts", response_model=PostResponse)  -- can be done this way too to define the schema
 @app.get("/api/posts")
-def get_posts(db: Annotated[Session, Depends(get_db)]) -> list[PostResponse]:
-    result = db.execute(select(models.Post))
+async def get_posts(db: Annotated[AsyncSession, Depends(get_db)]) -> list[PostResponse]:
+    result = await db.execute(
+        select(models.Post).options(
+            selectinload(models.Post.author)
+        )  # selectinload(models.Post.author) : for eager loading relationships
+    )
     posts = result.scalars().all()
 
     return posts  # pyright: ignore[reportReturnType]
@@ -221,7 +229,9 @@ def get_posts(db: Annotated[Session, Depends(get_db)]) -> list[PostResponse]:
 @app.get("/posts", include_in_schema=False)
 async def home(db: Annotated[AsyncSession, Depends(get_db)]):
     result = await db.execute(
-        select(models.Post).options(selectinload(models.Post.author))
+        select(models.Post).options(
+            selectinload(models.Post.author)
+        )  # selectinload(models.Post.author) : for eager loading relationships
     )
     posts = result.scalars().all()
 
@@ -236,7 +246,9 @@ async def home(db: Annotated[AsyncSession, Depends(get_db)]):
 async def get_post(post_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
     result = await db.execute(
         select(models.Post)
-        .options(selectinload(models.Post.author))
+        .options(
+            selectinload(models.Post.author)
+        )  # selectinload(models.Post.author) : for eager loading relationships
         .where(models.Post.id == post_id)
     )
     post = result.scalars().first()
@@ -271,7 +283,9 @@ def create_post(post: PostCreate, db: Annotated[Session, Depends(get_db)]):
     # Step 4: Add to db and refresh for updates
     db.add(new_post)
     db.commit()
-    db.refresh(new_post, attribute_names="author")
+    db.refresh(
+        new_post, attribute_names="author"
+    )  # attribute_names="author" : for eager loading relationships
     return new_post
 
 
@@ -305,7 +319,9 @@ def update_post_full(
     post.user_id = post_data.user_id
 
     db.commit()
-    db.refresh(post, attribute_names="author")
+    db.refresh(
+        post, attribute_names="author"
+    )  # attribute_names="author" : for eager loading relationships
     return post
 
 
@@ -330,7 +346,9 @@ def update_post_partial(
         setattr(post, field, value)  # dynamically sets each provided field in the post
 
     db.commit()
-    db.refresh(post, attribute_names="auhor")
+    db.refresh(
+        post, attribute_names="auhor"
+    )  # attribute_names="author" : for eager loading relationships
     return post
 
 
