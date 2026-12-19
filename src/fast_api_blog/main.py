@@ -1,12 +1,18 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.exception_handlers import (
+    http_exception_handler,
+    request_validation_exception_handler,
+)
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session, selectinload
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from fast_api_blog import models
 from fast_api_blog.database import Base, engine, get_db
@@ -19,10 +25,21 @@ from fast_api_blog.schemas import (
     UserUpdate,
 )
 
-Base.metadata.create_all(bind=engine)
+# Base.metadata.create_all(bind=engine) # synchronous way to create our DB tables, if not existing otherwise ignored (idempotent)
 
 
-app = FastAPI()
+# asynchronous way to create our DB tables, if not existing otherwise ignored (idempotent)
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Startup
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield
+    # Shutdown
+    await engine.dispose()
+
+
+app = FastAPI(lifespan=lifespan)
 
 # app.mount("/static", StaticFiles(directory="static"), name="static")
 MEDIA_DIR = Path(__file__).resolve().parent / "media"
@@ -36,10 +53,10 @@ app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")
 
 
 @app.post("/api/users", response_model=UserResponse, status_code=status.HTTP_200_OK)
-def create_user(
-    user: UserCreate, db: Annotated[Session, Depends(get_db)]
-):  # dependency injection -> fast api automatically handles the db connection before this fn call on this endpoint
-    result = db.execute(
+async def create_user(
+    user: UserCreate, db: Annotated[AsyncSession, Depends(get_db)]
+):  # Depends() : dependency injection -> fast api automatically handles the db connection before this fn call on this endpoint
+    result = await db.execute(
         select(models.User).where(models.User.username == user.username)
     )
 
@@ -49,7 +66,7 @@ def create_user(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Username already exists",
         )
-    result = db.execute(
+    result = await db.execute(
         select(models.User).where(models.User.email == user.email),
     )
     existing_email = result.scalars().first()
@@ -65,20 +82,20 @@ def create_user(
     )
 
     db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
+    await db.commit()
+    await db.refresh(new_user)
     return new_user
 
 
 # partial update user - PATCH call
 @app.patch("/api/users/{user_id}", response_model=UserResponse)
-def update_user(
+async def update_user(
     user_id: int,
     user_update: UserUpdate,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db)],
 ):
     # Step 1: Check if user exists or not and exit if not
-    result = db.execute(select(models.User).where(models.User.id == user_id))
+    result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user:
         raise HTTPException(
@@ -88,7 +105,7 @@ def update_user(
 
     # Step 2: if user exists, username is not None and updated username != current username, then check for the updated username uniqueness in the db
     if user_update.username is not None and user_update.username != user.username:
-        result = db.execute(
+        result = await db.execute(
             select(models.User).where(models.User.username == user_update.username),
         )
         existing_user = result.scalars().first()  # if existing_user is not None, then it means an user already exists with that username, throw an exception!!
@@ -100,7 +117,7 @@ def update_user(
 
     # Step 2: if user exists, email is not None and updated email != current email, then check for the updated email uniqueness in the db
     if user_update.email is not None and user_update.email != user.email:
-        result = db.execute(
+        result = await db.execute(
             select(models.User).where(models.User.email == user_update.email),
         )
         existing_email = result.scalars().first()  # if existing_email is not None, then it means an user already exists with that email, throw an exception!!
@@ -118,15 +135,15 @@ def update_user(
     if user_update.image_file is not None:
         user.image_file = user_update.image_file
 
-    db.commit()
-    db.refresh(user)
+    await db.commit()
+    await db.refresh(user)
     return user
 
 
 # delete route - cascade delete so that user posts are also deleted on user deletes
 @app.delete("/api/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_user(user_id: int, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.User).where(models.User.id == user_id))
+async def delete_user(user_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
+    result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user:
         raise HTTPException(
@@ -134,18 +151,18 @@ def delete_user(user_id: int, db: Annotated[Session, Depends(get_db)]):
             detail="User not found",
         )
 
-    db.delete(user)
-    db.commit()
+    await db.delete(user)
+    await db.commit()
 
 
 # get a user by id route
 @app.get(
     "/api/users/{user_id}", response_model=UserResponse, status_code=status.HTTP_200_OK
 )
-def get_user_by_id_(
-    user_id: int, db: Annotated[Session, Depends(get_db)]
+async def get_user_by_id_(
+    user_id: int, db: Annotated[AsyncSession, Depends(get_db)]
 ):  # dependency injection -> fast api automatically handles the db connection before this fn call on this endpoint
-    result = db.execute(select(models.User).where(models.User.id == user_id))
+    result = await db.execute(select(models.User).where(models.User.id == user_id))
 
     existing_user = result.scalars().first()  # get the first result / user object from the databse if there's a match otherwise would return 'None'
 
@@ -160,11 +177,15 @@ def get_user_by_id_(
     response_model=list[PostResponse],
     status_code=status.HTTP_200_OK,
 )
-def get_posts_by_user(
-    user_id: int, db: Annotated[Session, Depends(get_db)]
+async def get_posts_by_user(
+    user_id: int, db: Annotated[AsyncSession, Depends(get_db)]
 ):  # dependency injection -> fast api automatically handles the db connection before this fn call on this endpoint
     # step 1: find the user data
-    user_result = db.execute(select(models.User).where(models.User.id == user_id))
+    user_result = await db.execute(
+        select(models.User)
+        .options(selectinload(models.Post.author))
+        .where(models.User.id == user_id)
+    )
     user = user_result.scalars().first()
 
     # Step 2: if user not found, raise the exception and exit
@@ -174,7 +195,11 @@ def get_posts_by_user(
         )
 
     # Step 3: User found -> found all the posts related to this user by matching with 'user_id'
-    posts_result = db.execute(select(models.Post).where(models.Post.user_id == user_id))
+    posts_result = await db.execute(
+        select(models.Post)
+        .options(selectinload(models.Post.author))
+        .where(models.Post.user_id == user_id)
+    )
     posts = posts_result.scalars().all()  # return all the results
     return posts
 
@@ -194,19 +219,26 @@ def get_posts(db: Annotated[Session, Depends(get_db)]) -> list[PostResponse]:
 
 @app.get("/", include_in_schema=False)
 @app.get("/posts", include_in_schema=False)
-def home(db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Post))
+async def home(db: Annotated[AsyncSession, Depends(get_db)]):
+    result = await db.execute(
+        select(models.Post).options(selectinload(models.Post.author))
+    )
     posts = result.scalars().all()
 
     return posts
 
 
+# only done a few routes as async (time constraint), but we can convert all routes as async
 # Get a single post route
 @app.get(
     "/api/posts/{post_id}", response_model=PostResponse, status_code=status.HTTP_200_OK
 )
-def get_post(post_id: int, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Post).where(models.Post.id == post_id))
+async def get_post(post_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
+    result = await db.execute(
+        select(models.Post)
+        .options(selectinload(models.Post.author))
+        .where(models.Post.id == post_id)
+    )
     post = result.scalars().first()
     if post:
         return post  # automatically defaults to a 200 OK JSON response
@@ -239,7 +271,7 @@ def create_post(post: PostCreate, db: Annotated[Session, Depends(get_db)]):
     # Step 4: Add to db and refresh for updates
     db.add(new_post)
     db.commit()
-    db.refresh(new_post)
+    db.refresh(new_post, attribute_names="author")
     return new_post
 
 
@@ -273,7 +305,7 @@ def update_post_full(
     post.user_id = post_data.user_id
 
     db.commit()
-    db.refresh(post)
+    db.refresh(post, attribute_names="author")
     return post
 
 
@@ -298,7 +330,7 @@ def update_post_partial(
         setattr(post, field, value)  # dynamically sets each provided field in the post
 
     db.commit()
-    db.refresh(post)
+    db.refresh(post, attribute_names="auhor")
     return post
 
 
@@ -316,13 +348,45 @@ def delete_post(post_id: int, db: Annotated[Session, Depends(get_db)]):
     db.commit()
 
 
-@app.exception_handler(RequestValidationError)
-def validation_exception_handler(request: Request, exception: RequestValidationError):
+# ------------------------------------------------------ General Exception Handlers routes ---------------------------------------------------------
+
+
+@app.exception_handler(StarletteHTTPException)
+async def general_http_exception_handler(
+    request: Request,
+    exception: StarletteHTTPException,
+):
     if request.url.path.startswith("/api"):
-        return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            content={"detail": exception.errors()},
-        )
+        return await http_exception_handler(request, exception)
+
+    # message = (
+    #     exception.detail
+    #     if exception.detail
+    #     else "An error occurred. Please check your request and try again."
+    # )
+
+    # return templates.TemplateResponse(
+    #     request,
+    #     "error.html",
+    #     {
+    #         "status_code": exception.status_code,
+    #         "title": exception.status_code,
+    #         "message": message,
+    #     },
+    #     status_code=exception.status_code,
+    # )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request, exception: RequestValidationError
+):
+    if request.url.path.startswith("/api"):
+        # return JSONResponse(
+        #     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        #     content={"detail": exception.errors()},
+        # )
+        return await request_validation_exception_handler(request, exception)
 
     # return templates.TemplateResponse(
     #     request,
