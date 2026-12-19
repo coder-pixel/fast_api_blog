@@ -149,6 +149,9 @@ async def get_posts_by_user(
             selectinload(models.Post.author)
         )  # selectinload(models.Post.author) : for eager loading relationships
         .where(models.User.id == user_id)
+        .order_by(
+            models.Post.date_posted.desc()
+        )  # order by date_posted in descending order - newest first
     )
     user = user_result.scalars().first()
 

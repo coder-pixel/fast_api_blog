@@ -17,9 +17,13 @@ router = APIRouter()
 @router.get("")
 async def get_posts(db: Annotated[AsyncSession, Depends(get_db)]) -> list[PostResponse]:
     result = await db.execute(
-        select(models.Post).options(
+        select(models.Post)
+        .options(
             selectinload(models.Post.author)
         )  # selectinload(models.Post.author) : for eager loading relationships
+        .order_by(
+            models.Post.date_posted.desc()
+        )  # order by date_posted in descending order - newest first
     )
     posts = result.scalars().all()
 
@@ -30,9 +34,13 @@ async def get_posts(db: Annotated[AsyncSession, Depends(get_db)]) -> list[PostRe
 @router.get("/posts", include_in_schema=False)
 async def home(db: Annotated[AsyncSession, Depends(get_db)]):
     result = await db.execute(
-        select(models.Post).options(
+        select(models.Post)
+        .options(
             selectinload(models.Post.author)
         )  # selectinload(models.Post.author) : for eager loading relationships
+        .order_by(
+            models.Post.date_posted.desc()
+        )  # order by date_posted in descending order - newest first
     )
     posts = result.scalars().all()
 
