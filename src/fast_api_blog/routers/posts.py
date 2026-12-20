@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from fast_api_blog import models
 from fast_api_blog.database import get_db
+from fast_api_blog.routers.users import CurrentUser
 from fast_api_blog.schemas import PostCreate, PostResponse, PostUpdate
 
 router = APIRouter()
@@ -66,23 +67,24 @@ async def get_post(post_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
 
 # Create a new post route
 @router.post("", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
-def create_post(post: PostCreate, db: Annotated[Session, Depends(get_db)]):
-    # Step 1: Check whether the user / author of the posts exists
-    result = db.execute(select(models.User).where(models.User.id == post.user_id))
-    user = result.scalars().first()
+def create_post(
+    post: PostCreate, current_user: CurrentUser, db: Annotated[Session, Depends(get_db)]
+):
+    # -------- don't need below steps 1 & 2 anymore, as we are already getting authenticated user from the current_user dependency -----------
+    # # Step 1: Check whether the user / author of the posts exists
+    # result = db.execute(select(models.User).where(models.User.id == current_user.id))
+    # user = result.scalars().first()
 
-    # Step 2: if not, throw an exceotion and exit
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found",
-        )
+    # # Step 2: if not, throw an exceotion and exit
+    # if not user:
+    #     raise HTTPException(
+    #         status_code=status.HTTP_404_NOT_FOUND,
+    #         detail="User not found",
+    #     )
 
     # Step 3: if user exists, generate the new post
     new_post = models.Post(
-        title=post.title,
-        content=post.content,
-        user_id=post.user_id,
+        title=post.title, content=post.content, user_id=current_user.id
     )
 
     # Step 4: Add to db and refresh for updates
@@ -98,30 +100,40 @@ def create_post(post: PostCreate, db: Annotated[Session, Depends(get_db)]):
 @router.put("/{post_id}", response_model=PostResponse)
 def update_post_full(
     post_id: int,
+    current_user: CurrentUser,
     post_data: PostCreate,  # used 'PostCreate' instead of 'PostUpdate' here, because in put whole object is updated so we need whole post object from the user, whereas in PUT call partial updates are done so we have optional field updates in 'PostUpdate'
     db: Annotated[Session, Depends(get_db)],
 ):
     result = db.execute(select(models.Post).where(models.Post.id == post_id))
     post = result.scalars().first()
+    # post check
     if not post:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Post not found"
         )
 
-    if post_data.user_id != post.user_id:
-        result = db.execute(
-            select(models.User).where(models.User.id == post_data.user_id),
+    # -------- don't need below step anymore, as we are already getting authenticated user from the current_user dependency -----------
+    # if current_user.id != post.user_id:
+    #     result = db.execute(
+    #         select(models.User).where(models.User.id == current_user.id),
+    #     )
+    #     user = result.scalars().first()
+    #     if not user:
+    #         raise HTTPException(
+    #             status_code=status.HTTP_404_NOT_FOUND,
+    #             detail="User not found",
+    #
+
+    # ownership check - only authorized users can perform this action
+    if post.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to update this post.",
         )
-        user = result.scalars().first()
-        if not user:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="User not found",
-            )
 
     post.title = post_data.title
     post.content = post_data.content
-    post.user_id = post_data.user_id
+    # post.user_id = post_data.id # not needed anymore
 
     db.commit()
     db.refresh(
@@ -135,13 +147,22 @@ def update_post_full(
 def update_post_partial(
     post_id: int,
     post_data: PostUpdate,
+    current_user: CurrentUser,
     db: Annotated[Session, Depends(get_db)],
 ):
     result = db.execute(select(models.Post).where(models.Post.id == post_id))
     post = result.scalars().first()
+    # post check
     if not post:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Post not found"
+        )
+
+    # ownership check - only authorized users can perform this action
+    if post.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to update this post.",
         )
 
     update_data = post_data.model_dump(  # update_data - returns a dict with key:value pair of data that needs to be updated
@@ -159,12 +180,21 @@ def update_post_partial(
 
 # route to delete post
 @router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_post(post_id: int, db: Annotated[Session, Depends(get_db)]):
+def delete_post(
+    post_id: int, current_user: CurrentUser, db: Annotated[Session, Depends(get_db)]
+):
     result = db.execute(select(models.Post).where(models.Post.id == post_id))
     post = result.scalars().first()
     if not post:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Post not found"
+        )
+
+    # ownership check - only authorized users can perform this action
+    if post.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to delete this post.",
         )
 
     db.delete(post)

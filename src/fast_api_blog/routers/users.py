@@ -10,10 +10,9 @@ from sqlalchemy.orm import selectinload
 from config import settings
 from fast_api_blog import models
 from fast_api_blog.auth import (
+    CurrentUser,
     create_access_token,
     hash_password,
-    oauth2_scheme,
-    verify_access_token,
     verify_password,
 )
 from fast_api_blog.database import get_db
@@ -76,8 +75,16 @@ async def create_user(
 async def update_user(
     user_id: int,
     user_update: UserUpdate,
+    current_user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    # Step 0: Ownership check - only authorized users can perform this action
+    if user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to update this user.",
+        )
+
     # Step 1: Check if user exists or not and exit if not
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
@@ -104,7 +111,7 @@ async def update_user(
                 detail="Username already exists",
             )
 
-    # Step 2: if user exists, email is not None and updated email != current email, then check for the updated email uniqueness in the db
+    # Step 3: if user exists, email is not None and updated email != current email, then check for the updated email uniqueness in the db
     if (
         user_update.email is not None
         and user_update.email.lower() != user.email.lower()
@@ -121,7 +128,7 @@ async def update_user(
                 detail="Email already registered",
             )
 
-    # Step 4: if everything's correct upto now, then update the user with the updated data - another way to do PATCH updates :) (other onse is:'model_dump' method )
+    # Step 4: if everything's correct upto now, then update the user with the updated data - another way to do PATCH updates :) (other option is:'model_dump' method )
     if user_update.username is not None:
         user.username = user_update.username
     if user_update.email is not None:
@@ -136,7 +143,18 @@ async def update_user(
 
 # delete route - cascade delete so that user posts are also deleted on user deletes
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_user(user_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
+async def delete_user(
+    user_id: int,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    # Step 0: Ownership check - only authorized users can perform this action
+    if user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to delete this user.",
+        )
+
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user:
@@ -242,36 +260,41 @@ async def login_for_access_token(
 
 @router.get("/me", response_model=UserPrivateResponse)
 async def get_current_user(
-    token: Annotated[str, Depends(oauth2_scheme)],
-    db: Annotated[AsyncSession, Depends(get_db)],
+    # token: Annotated[str, Depends(oauth2_scheme)],
+    # db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: CurrentUser,
 ):
-    """Get the currently authenticated user."""
-    user_id = verify_access_token(token)
-    if user_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    return current_user
 
-    # Validate user_id is a valid integer (defense against malformed JWT)
-    try:
-        user_id_int = int(user_id)
-    except TypeError, ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    # ------------- older implementation -------------------
 
-    result = await db.execute(
-        select(models.User).where(models.User.id == user_id_int),
-    )
-    user = result.scalars().first()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return user
+    # """Get the currently authenticated user."""
+    # user_id = verify_access_token(token)
+    # if user_id is None:
+    #     raise HTTPException(
+    #         status_code=status.HTTP_401_UNAUTHORIZED,
+    #         detail="Invalid or expired token",
+    #         headers={"WWW-Authenticate": "Bearer"},
+    #     )
+
+    # # Validate user_id is a valid integer (defense against malformed JWT)
+    # try:
+    #     user_id_int = int(user_id)
+    # except TypeError, ValueError:
+    #     raise HTTPException(
+    #         status_code=status.HTTP_401_UNAUTHORIZED,
+    #         detail="Invalid or expired token",
+    #         headers={"WWW-Authenticate": "Bearer"},
+    #     )
+
+    # result = await db.execute(
+    #     select(models.User).where(models.User.id == user_id_int),
+    # )
+    # user = result.scalars().first()
+    # if not user:
+    #     raise HTTPException(
+    #         status_code=status.HTTP_401_UNAUTHORIZED,
+    #         detail="User not found",
+    #         headers={"WWW-Authenticate": "Bearer"},
+    #     )
+    # return user

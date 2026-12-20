@@ -1,10 +1,16 @@
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 import jwt
+from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from pwdlib import PasswordHash
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import settings
+from fast_api_blog import models
+from fast_api_blog.database import get_db
 
 password_hash = PasswordHash.recommended()
 
@@ -52,3 +58,50 @@ def verify_access_token(token: str) -> str | None:
         return None
     else:
         return payload.get("sub")
+
+
+async def get_current_user(
+    token: Annotated[str, Depends(oauth2_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> models.User:
+    user_id = verify_access_token(token)
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        user_id_int = int(user_id)
+    except TypeError, ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    result = await db.execute(
+        select(models.User).where(models.User.id == user_id_int),
+    )
+    user = result.scalars().first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
+
+
+# REUSABLE DEPENDENCY - HIGHLY POWERFUL & USEFUL
+CurrentUser = Annotated[models.User, Depends(get_current_user)]
+""" 
+    How It Works Under the Hood:
+    • Python's 'Annotated' attaches metadata to a type hint without changing what the type is:
+    • 'models.User' tells your IDE (like VS Code or PyCharm) and type checkers that the variable is a User instance—giving you full autocomplete for fields like current_user.id or current_user.email.
+    • 'Depends(get_current_user)' tells FastAPI to automatically run your get_current_user dependency before entering the route, extract/verify the token, fetch the user from the database, and inject the result.
+
+    Impt: 
+    Without CurrentUser (Repetitive) -> Every protected route has to repeat the full Annotated or Depends syntax:
+"""

@@ -53,7 +53,8 @@ class PostBase(BaseModel):
 
 # desribe what we can consume while creating a new post | also used for PUT call, as in both POST and PUT user needs to enter whole data
 class PostCreate(PostBase):
-    user_id: int  # TEMPORARY, later on when we add authentication, will get the user id from the current session instead
+    # user_id: int  # TEMPORARY, later on when we add authentication, will get the user id from the current session instead
+    pass
 
 
 # schema for partial updates : PATCH call
