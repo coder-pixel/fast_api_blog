@@ -67,8 +67,10 @@ async def get_post(post_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
 
 # Create a new post route
 @router.post("", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
-def create_post(
-    post: PostCreate, current_user: CurrentUser, db: Annotated[Session, Depends(get_db)]
+async def create_post(
+    post: PostCreate,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
 ):
     # -------- don't need below steps 1 & 2 anymore, as we are already getting authenticated user from the current_user dependency -----------
     # # Step 1: Check whether the user / author of the posts exists
@@ -89,10 +91,11 @@ def create_post(
 
     # Step 4: Add to db and refresh for updates
     db.add(new_post)
-    db.commit()
-    db.refresh(
-        new_post, attribute_names="author"
+    await db.commit()
+    await db.refresh(
+        new_post, attribute_names=["author"]
     )  # attribute_names="author" : for eager loading relationships
+    # Populates id, date_posted, AND author
     return new_post
 
 
@@ -137,7 +140,7 @@ def update_post_full(
 
     db.commit()
     db.refresh(
-        post, attribute_names="author"
+        post, attribute_names=["author"]
     )  # attribute_names="author" : for eager loading relationships
     return post
 
@@ -173,7 +176,7 @@ def update_post_partial(
 
     db.commit()
     db.refresh(
-        post, attribute_names="auhor"
+        post, attribute_names=["auhor"]
     )  # attribute_names="author" : for eager loading relationships
     return post
 

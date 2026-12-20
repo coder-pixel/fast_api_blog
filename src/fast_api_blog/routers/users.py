@@ -7,7 +7,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from config import settings
 from fast_api_blog import models
 from fast_api_blog.auth import (
     CurrentUser,
@@ -15,6 +14,7 @@ from fast_api_blog.auth import (
     hash_password,
     verify_password,
 )
+from fast_api_blog.config import settings
 from fast_api_blog.database import get_db
 from fast_api_blog.schemas import (
     PostResponse,

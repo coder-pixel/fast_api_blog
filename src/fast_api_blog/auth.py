@@ -8,8 +8,8 @@ from pwdlib import PasswordHash
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config import settings
 from fast_api_blog import models
+from fast_api_blog.config import settings
 from fast_api_blog.database import get_db
 
 password_hash = PasswordHash.recommended()
